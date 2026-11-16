@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>合成抵抗計算 | App Deck</title>
+  <link rel="stylesheet" href="../../assets/app-theme.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-app-id="equivalent-resistance" data-app-title="合成抵抗計算">
+  <main>
+    <p class="eyebrow">EQUIVALENT RESISTANCE</p>
+    <h1>合成抵抗計算</h1>
+    <p class="muted">直列・並列につないだ抵抗の合成抵抗を、式と回路図で確認できます。</p>
+    <div class="layout">
+      <section class="panel" aria-labelledby="input-heading">
+        <h2 id="input-heading">抵抗を入力</h2>
+        <label class="mode">接続方法<select id="connection"><option value="series">直列</option><option value="parallel">並列</option></select></label>
+        <div id="resistors"></div>
+        <div class="actions"><button id="add" type="button">＋ 抵抗を追加</button><button id="reset" type="button">リセット</button></div>
+        <p class="note muted">入力すると自動計算します。空欄の行は除外します。0 Ωも入力できます。</p>
+      </section>
+      <section class="panel result-panel" aria-labelledby="result-heading">
+        <h2 id="result-heading">合成抵抗</h2>
+        <output id="result" aria-live="polite">—</output>
+        <p id="status" role="status"></p>
+        <button id="copy" type="button" disabled>結果をコピー</button>
+        <p id="copy-status" class="note" role="status"></p>
+        <h2>計算式</h2>
+        <p id="formula" class="formula"></p>
+        <p id="substitution" class="formula muted"></p>
+        <p class="note muted">結果は有効数字4桁で表示します。抵抗の公称値による計算で、公差は含みません。</p>
+      </section>
+    </div>
+    <section class="panel circuit-panel" aria-labelledby="circuit-heading">
+      <h2 id="circuit-heading">回路図</h2>
+      <p class="note muted">入力済みの抵抗を表示します。両端の端子間の合成抵抗を計算します。</p>
+      <div id="circuit" class="circuit"></div>
+    </section>
+    <p class="note"><a href="../../index.html#/">← App Deck に戻る</a></p>
+  </main>
+  <script src="app.js"></script>
+  <script src="../../assets/theme.js"></script>
+</body>
+</html>

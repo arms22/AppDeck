@@ -6,6 +6,16 @@ window.APP_DECK_FILE_MANIFEST = {
   },
   "apps": [
     {
+      "id": "equivalent-resistance",
+      "name": "合成抵抗計算",
+      "description": "直列・並列の合成抵抗を自動計算。計算式と回路図も確認できます。",
+      "icon": "code",
+      "category": "電子回路",
+      "entry": "./apps/equivalent-resistance/index.html",
+      "type": "top-level",
+      "enabled": true
+    },
+    {
       "id": "resistor-color-code",
       "name": "抵抗器カラーコード計算機",
       "description": "4・5・6バンドの色と抵抗値を相互変換。公差・温度係数も確認できます。",
