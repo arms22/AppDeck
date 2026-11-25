@@ -164,7 +164,7 @@
     <div id="dir-label"></div>
     <div id="status"></div>
     <input type="text" id="root-path" placeholder="（任意）選んだフォルダのフルパスを貼り付け 例: C:\Users\name\pdf" value="">
-    <p class="hint-small">
+    <p class="hint-small" id="root-path-hint">
       ブラウザの仕様上、フォルダ選択だけでは絶対パスを取得できません。ここにフルパス（エクスプローラーのアドレスバーからコピー）を入力すると、blobではなく <code>file:///</code> のURLで開けるようになり、Geminiなど一部の拡張機能・AIツールからも読み込めるようになります。空欄なら従来通りblobで開きます。
     </p>
   </div>
@@ -196,6 +196,13 @@
   const selectNoneBtn = document.getElementById('select-none');
   const unsupportedEl = document.getElementById('unsupported');
   const rootPathInput = document.getElementById('root-path');
+  const canOpenFileUrls = location.protocol === 'file:';
+
+  if (!canOpenFileUrls) {
+    rootPathInput.hidden = true;
+    document.getElementById('root-path-hint').textContent =
+      'ローカルサーバー版では、フォルダ選択で許可したPDFをブラウザで開きます。file:/// URLで開く機能は、PDFフォルダ検索をファイルから直接開いた場合に使えます。';
+  }
 
   // 前回入力したフルパスを記憶しておく（このパソコン・このブラウザ内のみ）
   try {
@@ -209,35 +216,83 @@
 
   let allFiles = []; // { name, path, handle }
   let currentDirHandle = null;
+  const restoreController = new AbortController();
+  const supportsDirectoryPicker = typeof window.showDirectoryPicker === 'function';
 
-  if (typeof window.showDirectoryPicker !== 'function') {
+  if (!supportsDirectoryPicker) {
     unsupportedEl.style.display = 'block';
     pickBtn.disabled = true;
   }
 
-  async function collectPdfFiles(dirHandle, path, recursive) {
+  async function accessSavedDirectory(dirHandle) {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('pdf-directory-search', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('settings');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction('settings', dirHandle ? 'readwrite' : 'readonly');
+        const store = transaction.objectStore('settings');
+        const request = dirHandle
+          ? store.put(dirHandle, 'last-directory')
+          : store.get('last-directory');
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function restoreDirectory() {
+    const signal = restoreController.signal;
+    try {
+      const dirHandle = await accessSavedDirectory();
+      if (!dirHandle || signal.aborted) return;
+      const permission = await dirHandle.queryPermission({ mode: 'read' });
+      if (signal.aborted) return;
+      currentDirHandle = dirHandle;
+      dirLabel.textContent = 'フォルダ: ' + dirHandle.name;
+      if (permission === 'granted') {
+        await loadDirectory(dirHandle, false, signal);
+      } else {
+        statusEl.textContent = '前回のフォルダを開くには「再読み込み」を押してください。';
+      }
+    } catch (err) {
+      console.warn('前回のフォルダの復元に失敗しました', err);
+    } finally {
+      if (!signal.aborted) reloadBtn.disabled = !currentDirHandle;
+    }
+  }
+
+  async function collectPdfFiles(dirHandle, path, recursive, signal) {
     const results = [];
     for await (const [name, handle] of dirHandle.entries()) {
+      signal?.throwIfAborted();
       const currentPath = path ? path + '/' + name : name;
       if (handle.kind === 'file') {
         if (name.toLowerCase().endsWith('.pdf')) {
           results.push({ name, path: currentPath, handle });
         }
       } else if (handle.kind === 'directory' && recursive) {
-        const nested = await collectPdfFiles(handle, currentPath, recursive);
+        const nested = await collectPdfFiles(handle, currentPath, recursive, signal);
         results.push(...nested);
       }
     }
     return results;
   }
 
-  async function loadDirectory(dirHandle, resetFilter = false) {
-    pickBtn.disabled = true;
+  async function loadDirectory(dirHandle, resetFilter = false, signal) {
+    pickBtn.disabled = !signal;
     reloadBtn.disabled = true;
     includeSub.disabled = true;
     try {
       statusEl.textContent = '読み込み中…';
-      const files = await collectPdfFiles(dirHandle, '', includeSub.checked);
+      const files = await collectPdfFiles(dirHandle, '', includeSub.checked, signal);
+      signal?.throwIfAborted();
       files.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
       allFiles = files;
       currentDirHandle = dirHandle;
@@ -245,20 +300,31 @@
 
       statusEl.textContent = `${files.length} 件のPDFが見つかりました`;
       searchCard.style.display = 'block';
-      if (resetFilter) filterInput.value = '';
+      if (resetFilter) {
+        filterInput.value = '';
+        try {
+          await accessSavedDirectory(dirHandle);
+        } catch (err) {
+          statusEl.textContent += '。次回用にフォルダを保存できませんでした。';
+          console.warn('フォルダの保存に失敗しました', err);
+        }
+      }
       renderList(filterInput.value);
     } catch (err) {
-      statusEl.textContent = 'エラー: ' + err.message;
+      if (!signal?.aborted) statusEl.textContent = 'エラー: ' + err.message;
     } finally {
-      pickBtn.disabled = false;
-      reloadBtn.disabled = !currentDirHandle;
-      includeSub.disabled = false;
+      if (!signal?.aborted) {
+        pickBtn.disabled = false;
+        reloadBtn.disabled = !currentDirHandle;
+        includeSub.disabled = false;
+      }
     }
   }
 
   pickBtn.addEventListener('click', async () => {
     try {
-      const dirHandle = await window.showDirectoryPicker();
+      const dirHandle = await window.showDirectoryPicker({ id: 'pdf-directory-search' });
+      restoreController.abort();
       await loadDirectory(dirHandle, true);
     } catch (err) {
       if (err.name !== 'AbortError') {
@@ -267,8 +333,22 @@
     }
   });
 
-  reloadBtn.addEventListener('click', () => {
-    if (currentDirHandle) loadDirectory(currentDirHandle);
+  reloadBtn.addEventListener('click', async () => {
+    if (!currentDirHandle) return;
+    pickBtn.disabled = true;
+    reloadBtn.disabled = true;
+    try {
+      if (await currentDirHandle.requestPermission({ mode: 'read' }) === 'granted') {
+        await loadDirectory(currentDirHandle);
+      } else {
+        statusEl.textContent = 'フォルダの読み取りが許可されていません。';
+      }
+    } catch (err) {
+      statusEl.textContent = 'エラー: ' + err.message;
+    } finally {
+      pickBtn.disabled = false;
+      reloadBtn.disabled = false;
+    }
   });
 
   // 全角/半角・大文字小文字のゆらぎを吸収して比較用の文字列にする
@@ -420,7 +500,7 @@
   }
 
   async function openFiles(files) {
-    const root = rootPathInput.value.trim();
+    const root = canOpenFileUrls ? rootPathInput.value.trim() : '';
 
     for (const file of files) {
       try {
@@ -457,7 +537,7 @@
     const files = allFiles.filter(f => checkedPaths.includes(f.path));
     if (files.length === 0) return;
 
-    const root = rootPathInput.value.trim();
+    const root = canOpenFileUrls ? rootPathInput.value.trim() : '';
 
     if (root) {
       // file:/// で開く場合はメモリにコピーしないので、タブ数だけ確認すれば十分
@@ -499,6 +579,7 @@
       }
     }
   });
+  if (supportsDirectoryPicker) restoreDirectory();
 </script>
 <script src="../../assets/theme.js"></script>
 </body>

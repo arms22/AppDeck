@@ -1,7 +1,7 @@
 /* Shared renderer for HTTP hosting and direct-file operation. */
 (() => {
   const storageKey = 'app-deck-app-order';
-  const icons = { 'document-search': '⌕', image: '▧', code: '{}' };
+  const icons = { 'document-search': '⌕', image: '▧', code: '{}', clock: '◷' };
   const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[c]);
 
   window.renderAppDeckLauncher = (root, manifest, apps) => {
